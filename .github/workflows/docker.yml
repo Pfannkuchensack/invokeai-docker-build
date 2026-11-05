@@ -56,8 +56,8 @@ jobs:
               echo "build_args=GPU_DRIVER=cpu"             >> "$GITHUB_OUTPUT"
               ;;
             rocm)
-              echo "dockerfile=docker/Dockerfile-rocm-full" >> "$GITHUB_OUTPUT"
-              echo "build_args="                            >> "$GITHUB_OUTPUT"
+              echo "dockerfile=docker/Dockerfile"          >> "$GITHUB_OUTPUT"
+              echo "build_args=GPU_DRIVER=rocm"            >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "Unknown variant: ${{ matrix.variant }}" >&2

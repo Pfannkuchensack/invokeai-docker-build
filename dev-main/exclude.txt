@@ -1,0 +1,4 @@
+# Open non-draft PRs that stay out of dev-main. One PR number per line, optional reason after #.
+9456   # stale: thousands of commits behind main, conflicts live in the legacy frontend
+10157  # docs only, nothing to run
+10158  # CI only, nothing to run
