@@ -1,0 +1,3 @@
+# Local branches of the InvokeAI clone without a PR that still belong into dev-main. One branch per line,
+# optional reason after #. They are merged after the PRs and are subject to the same migration rule.
+feat/edit-workspace   # Edit workspace, not for 7.0.0; no PR yet

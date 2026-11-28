@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# dev-main = upstream main + every open non-draft PR by AUTHOR, rebuilt from scratch on each run.
+# dev-main = upstream main + every open non-draft PR by AUTHOR + the local branches in include.txt,
+# rebuilt from scratch on each run.
 #
 #   dev-main.sh status    what is in dev-main and what is out of date
 #   dev-main.sh build     rebuild dev-main-next in the build worktree; rerun after resolving a conflict
@@ -18,6 +19,7 @@ PORTS='9090|9091'
 MIGRATIONS=invokeai/app/services/shared/sqlite_migrator/migrations
 GENERATED=(invokeai/frontend/api/openapi.json invokeai/frontend/api/schema.ts)
 EXCLUDE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/exclude.txt"
+INCLUDE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/include.txt"
 
 # The uv index proxy is often offline; everything needed is cached then.
 curl -s -m 3 -o /dev/null http://cm3588:3141/ || export UV_OFFLINE=1
@@ -41,8 +43,19 @@ select_prs() {
   echo "$prs"
 }
 
+# Local branches of the InvokeAI clone that have no PR yet, one per line, merged after the PRs.
+select_branches() {
+  [ -f "$INCLUDE" ] || return 0
+  local branch branches
+  branches=$(sed 's/#.*//' "$INCLUDE" | tr -d ' \r' | grep . || true)
+  for branch in $branches; do
+    g rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "include.txt names $branch, which is not a local branch"
+    echo "$branch"
+  done
+}
+
 touches_migrations() {
-  local ref=refs/dev-main/pr/$1
+  local ref=$1
   [ -n "$(g diff --name-only --diff-filter=A "$(g merge-base upstream/main "$ref")" "$ref" -- "$MIGRATIONS/migration_*")" ]
 }
 
@@ -54,10 +67,11 @@ record_resolution() {
   g reset -q --merge
 }
 
-merge_pr() {
-  local number=$1 title=$2 unresolved
-  rr merge -q --no-ff --no-edit -m "merge: #$number $title" "refs/dev-main/pr/$number" && return 0
-  g rev-parse -q --verify MERGE_HEAD >/dev/null || die "merge of #$number failed without a conflict"
+# merge_ref <ref> <label>, label being "#123 title" for a PR or "branch name" for a local branch.
+merge_ref() {
+  local ref=$1 label=$2 unresolved
+  rr merge -q --no-ff --no-edit -m "merge: $label" "$ref" && return 0
+  g rev-parse -q --verify MERGE_HEAD >/dev/null || die "merge of $label failed without a conflict"
   for file in "${GENERATED[@]}"; do
     if [ -n "$(g ls-files -u -- "$file")" ]; then
       g checkout -q --ours -- "$file"
@@ -66,12 +80,12 @@ merge_pr() {
   done
   unresolved=$(g diff --name-only --diff-filter=U)
   if [ -n "$unresolved" ]; then
-    echo "CONFLICT in #$number ($title):" >&2
+    echo "CONFLICT in $label:" >&2
     echo "$unresolved" | sed 's/^/  /' >&2
     die "resolve and stage these in $BUILD (no commit), then run build again"
   fi
   rr commit -q --no-edit
-  echo "  merged #$number after resolving conflicts (generated files, or a recorded resolution)"
+  echo "  merged $label after resolving conflicts (generated files, or a recorded resolution)"
 }
 
 regenerate_contracts() {
@@ -89,17 +103,28 @@ regenerate_contracts() {
 
 build() {
   record_resolution
-  local prs number title skipped=""
+  local prs branches number title branch skipped=""
   prs=$(select_prs)
+  branches=$(select_branches)
   g reset -q --hard upstream/main
   while IFS=$'\t' read -r number title; do
-    if touches_migrations "$number"; then
+    [ -n "$number" ] || continue
+    if touches_migrations "refs/dev-main/pr/$number"; then
       skipped+="  #$number $title"$'\n'
       continue
     fi
     echo "merging #$number $title"
-    merge_pr "$number" "$title"
+    merge_ref "refs/dev-main/pr/$number" "#$number $title"
   done <<< "$prs"
+  while read -r branch; do
+    [ -n "$branch" ] || continue
+    if touches_migrations "refs/heads/$branch"; then
+      skipped+="  branch $branch"$'\n'
+      continue
+    fi
+    echo "merging branch $branch"
+    merge_ref "refs/heads/$branch" "branch $branch"
+  done <<< "$branches"
   regenerate_contracts
   echo "linting the frontend"
   (cd "$BUILD/invokeai/frontend/webv2" && pnpm install --frozen-lockfile --silent && pnpm lint)
@@ -147,12 +172,21 @@ status() {
   echo "run worktree  $(git -C "$RUN" rev-parse --short HEAD)$([ "$(git -C "$RUN" rev-parse HEAD)" = "$head" ] && echo ' (current)' || echo ' (behind dev-main-next)')"
   echo "fork dev-main $(g ls-remote origin refs/heads/dev-main | cut -c1-10)"
   while IFS=$'\t' read -r number title; do
-    if touches_migrations "$number"; then state=skipped-migration
+    [ -n "$number" ] || continue
+    if touches_migrations "refs/dev-main/pr/$number"; then state=skipped-migration
     elif g merge-base --is-ancestor "refs/dev-main/pr/$number" "$head"; then state=current
     else state=outdated
     fi
     printf '%-18s #%s %s\n' "$state" "$number" "$title"
   done <<< "$prs"
+  while read -r branch; do
+    [ -n "$branch" ] || continue
+    if touches_migrations "refs/heads/$branch"; then state=skipped-migration
+    elif g merge-base --is-ancestor "refs/heads/$branch" "$head"; then state=current
+    else state=outdated
+    fi
+    printf '%-18s branch %s\n' "$state" "$branch"
+  done <<< "$(select_branches)"
 }
 
 case "${1:-}" in
