@@ -90,10 +90,14 @@ merge_ref() {
 
 regenerate_contracts() {
   (
-    cd "$BUILD/invokeai/frontend/api"
+    # The schema imports every invocation, so it needs the dependencies of the code being built: a PR can bump one
+    # (diffusers for a new model family) that the run worktree's venv gets only at deploy. The build worktree keeps
+    # its own venv, synced to its lockfile and linked from the uv cache.
+    cd "$BUILD"
+    uv sync --locked --extra cuda --quiet
+    cd invokeai/frontend/api
     pnpm install --frozen-lockfile --silent
-    # The run worktree owns the venv; PYTHONPATH makes it import the code being built.
-    PYTHONPATH=$(cygpath -w "$BUILD") "$RUN/.venv/Scripts/python.exe" ../../../scripts/generate_openapi_schema.py > openapi.json
+    "$BUILD/.venv/Scripts/python.exe" ../../../scripts/generate_openapi_schema.py > openapi.json
     pnpm format:openapi >/dev/null
     pnpm typegen < openapi.json >/dev/null
   )
