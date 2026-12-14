@@ -113,4 +113,6 @@ jobs:
           build-args: ${{ steps.cfg.outputs.build_args }}
           tags: ${{ steps.tag.outputs.tags }}
           cache-from: type=gha,scope=${{ matrix.variant }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
+          # The cache is exported after the image is pushed. Uploading a large ROCm layer can outlast the one-hour
+          # signed cache URL; that costs only the next build's cache and must not fail a pushed build.
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }},ignore-error=true
