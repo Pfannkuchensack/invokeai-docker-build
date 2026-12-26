@@ -131,7 +131,7 @@ build() {
   done <<< "$branches"
   regenerate_contracts
   echo "linting the frontend"
-  (cd "$BUILD/invokeai/frontend/webv2" && pnpm install --frozen-lockfile --silent && pnpm lint)
+  (cd "$BUILD/invokeai/frontend/web" && pnpm install --frozen-lockfile --silent && pnpm lint)
   echo "built dev-main-next at $(g rev-parse --short HEAD) on upstream/main $(g rev-parse --short upstream/main)"
   [ -z "$skipped" ] || printf 'SKIPPED, adds a DB migration the dev databases must not get before main does:\n%s' "$skipped"
 }
@@ -161,7 +161,7 @@ deploy() {
     cd "$RUN"
     uv sync --locked --extra cuda
     UV_PROJECT_ENVIRONMENT=.venv-rocm uv sync --locked --extra rocm
-    cd invokeai/frontend/webv2
+    cd invokeai/frontend/web
     pnpm install --frozen-lockfile --silent
     pnpm exec vite build >/dev/null
   )
